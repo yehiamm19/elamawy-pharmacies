@@ -1,0 +1,46 @@
+name: Sync Facebook Reels
+
+on:
+  schedule:
+    # Every 15 minutes (GitHub Actions cron uses UTC and is best-effort) so new reels appear automatically
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-reels
+  cancel-in-progress: true
+
+jobs:
+  sync-reels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Sync latest reels
+        env:
+          FB_PAGE_ID: ${{ vars.FB_PAGE_ID || '100069626263534' }}
+          FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+          REELS_SIGNING_KEY: ${{ secrets.REELS_SIGNING_KEY }}
+        run: node scripts/sync-reels.mjs
+
+      - name: Commit changes (if any)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/reels.json data/reels.js
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "chore(reels): sync latest Facebook reels"
+            git push
+          fi
