@@ -2,8 +2,8 @@ name: Sync Facebook Reels
 
 on:
   schedule:
-    # Every 15 minutes (GitHub Actions cron uses UTC and is best-effort) so new reels appear automatically
-    - cron: '*/15 * * * *'
+    # Every 10 minutes, off the top of the hour: GitHub cron is best-effort and may delay runs
+    - cron: '4,14,24,34,44,54 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -31,13 +31,35 @@ jobs:
           FB_PAGE_ID: ${{ vars.FB_PAGE_ID || '100069626263534' }}
           FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
           REELS_SIGNING_KEY: ${{ secrets.REELS_SIGNING_KEY }}
-        run: node scripts/sync-reels.mjs
+        run: |
+          node scripts/sync-reels.mjs || { sleep 5; node scripts/sync-reels.mjs; }
+
+      - name: Update daily sync heartbeat
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const path = 'data/sync-status.json';
+          const today = new Date().toISOString().slice(0, 10);
+          let prev = {};
+          try { prev = JSON.parse(fs.readFileSync(path, 'utf8')); } catch (e) {}
+          if (String(prev.last_checked || '').slice(0, 10) === today) {
+            console.log('Heartbeat already updated today');
+            process.exit(0);
+          }
+          let count = 0, updatedAt = '';
+          try {
+            const data = JSON.parse(fs.readFileSync('data/reels.json', 'utf8'));
+            count = Array.isArray(data.reels) ? data.reels.length : 0;
+            updatedAt = data.updated_at || '';
+          } catch (e) {}
+          fs.writeFileSync(path, JSON.stringify({ last_checked: new Date().toISOString(), updated_at: updatedAt, reels_count: count }, null, 2) + '\n');
+          NODE
 
       - name: Commit changes (if any)
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/reels.json data/reels.js
+          git add data/reels.json data/reels.js data/sync-status.json
           if git diff --cached --quiet; then
             echo "No changes to commit"
           else
